@@ -367,3 +367,153 @@
               <option value="Medium">Medium Risk Only</option>
               <option value="Low">Low Risk Only</option>
             </select>
+
+
+            <!-- Export Buttons -->
+            <button onclick="exportResults('csv')" class="px-3 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center space-x-1.5">
+              <i class="fa-solid fa-file-csv text-brand-400"></i>
+              <span>CSV</span>
+            </button>
+            <button onclick="exportResults('json')" class="px-3 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center space-x-1.5">
+              <i class="fa-solid fa-file-code text-dna-cyan"></i>
+              <span>JSON</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Table Data -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-950/80 text-slate-400 uppercase font-semibold border-b border-slate-800">
+              <tr>
+                <th class="px-4 py-3">Locus / Target</th>
+                <th class="px-4 py-3">Coordinates</th>
+                <th class="px-4 py-3">Strand</th>
+                <th class="px-4 py-3">Aligned Protospacer (5' &rarr; 3')</th>
+                <th class="px-4 py-3">PAM</th>
+                <th class="px-4 py-3 text-center">MM</th>
+                <th class="px-4 py-3 text-right">MIT Score</th>
+                <th class="px-4 py-3 text-right">CFD Score</th>
+                <th class="px-4 py-3 text-center">Risk Tier</th>
+              </tr>
+            </thead>
+            <tbody id="hitsTableBody" class="divide-y divide-slate-800/60 mono text-slate-300">
+              <tr>
+                <td colspan="9" class="px-4 py-8 text-center text-slate-500 font-sans">No alignment executed yet.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Table Pagination -->
+        <div id="tablePagination" class="px-4 py-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+          <span id="pageInfo">Showing 0-0 of 0</span>
+          <div class="flex space-x-2">
+            <button id="prevPageBtn" onclick="changePage(-1)" disabled class="px-2.5 py-1 rounded bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-700 text-white">Previous</button>
+            <button id="nextPageBtn" onclick="changePage(1)" disabled class="px-2.5 py-1 rounded bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-700 text-white">Next</button>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- Benchmark Modal -->
+  <div id="benchmarkModal" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full p-6 space-y-6 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div class="flex items-center space-x-2">
+          <i class="fa-solid fa-gauge-high text-dna-cyan text-lg"></i>
+          <h3 class="text-base font-semibold text-white">Hardware Acceleration Benchmark</h3>
+        </div>
+        <button onclick="closeBenchmarkModal()" class="text-slate-400 hover:text-white">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <p class="text-xs text-slate-300">
+        Run synthetic k-mer batches through the tensor alignment engine to measure real-time throughput (k-mers/sec) across available compute devices.
+      </p>
+
+      <div class="flex items-center space-x-4">
+        <button id="runBenchBtn" onclick="executeBenchmark()" class="px-4 py-2 rounded-xl bg-dna-cyan hover:bg-cyan-400 text-slate-950 font-bold text-xs transition flex items-center space-x-2">
+          <i class="fa-solid fa-play"></i>
+          <span>Run 50k & 100k Benchmark</span>
+        </button>
+        <span id="benchSpinner" class="hidden text-xs text-dna-cyan flex items-center space-x-2">
+          <i class="fa-solid fa-circle-notch fa-spin"></i>
+          <span>Benchmarking tensor operations...</span>
+        </span>
+      </div>
+
+      <!-- Benchmark Results Container -->
+      <div id="benchmarkResultsArea" class="space-y-3 pt-2">
+        <div class="text-xs text-slate-500 italic">Click "Run Benchmark" to execute.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-800 bg-slate-950 text-slate-500 text-xs py-6 mt-12">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div>
+        <span class="font-bold text-slate-400">GeneWeaver</span> &bull; Production-Grade CRISPR-Cas9 GPU Alignment Engine
+      </div>
+      <div class="flex space-x-6 text-slate-400">
+        <a href="https://github.com/dinu18s/GenWeaver" target="_blank" class="hover:text-brand-400 transition"><i class="fa-brands fa-github mr-1"></i>GitHub Repository</a>
+        <a href="/docs" target="_blank" class="hover:text-brand-400 transition"><i class="fa-solid fa-book mr-1"></i>Swagger API</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Application Logic JS with Hybrid Backend/In-Browser Engine -->
+  <script>
+    let isBackendConnected = false;
+    let currentJobId = null;
+    let pollInterval = null;
+    let cachedHits = [];
+    let currentPage = 1;
+    const pageSize = 50;
+
+    const PRESETS = {
+      EMX1: {
+        grna: "GAGTCCGAGCAGAAGAAGAA",
+        pam: "NGG",
+      },
+      VEGFA: {
+        grna: "GGTGAGTGAGTGTGTGCGTG",
+        pam: "NGG",
+      },
+      FANCF: {
+        grna: "GGAATCCCTTCTGCAGCACC",
+        pam: "NGG",
+      }
+    };
+
+    const SAMPLE_CH19 = `>chr19:10000-14000_Homo_sapiens_GRCh38_chr19_sample_locus
+GAGTCCGAGCAGAAGAAGAAGGGCTCGGCCCGGGCGCCCCTCCTCCTGGCCCTGCCGGCC
+CTGCTGCCGCTGCTGCCGCCCCCGGCCCCCGAGGCCTGGGCCCAGGAGCTGCGCTCGCTG
+CGCGCGGCGCTGGAGGAGCTGGAGCAGCGCCTGGAGCGCCTGCAGCCCCGGCTGCCCGAG
+CGCGGCGCGCCCGGCGCCGAGGCGGAGCTGCTGCTGGCGCTGCGGGAGCGCCTGGACGGG
+GCGGCGGGCGGCGCGCTGCACGCGGCGCTGCTGGAGCTGCGGGACGCGCTGCGGCGCCCG
+GGGGCCCCGGCGGCGCCCGAGCCCGAGGCGGCGGCGGAGCTGCTGCTGGCGCTGCGGGAG
+GAGTCCGAGCAGAAGAAGTAGGGCGCGGGCCCGGGCGCCCCTCCTCCTGGCCCTGCCGGC
+CCTGCTGCCGCTGCTGCCGCCCCCGGCCCCCGAGGCCTGGGCCCAGGAGCTGCGCTCGCT
+GAGTCCGAGCAGAAGAAGTATGGGCGCGGGCCCGGGCGCCCCTCCTCCTGGCCCTGCCGG
+GAGTCCGTGCAGAAGAAGAACGGGCCGCCGCGCCCCTCCTCCTGGCCCTGCCGGCCCTGC
+GAATCCGAGCAGAAGAAGTAGGGCGGGGCCCGGGCGCCCCTCCTCCTGGCCCTGCCGGCC`;
+
+    // ------------------------------------------------------------------------
+    // Initialization & Telemetry
+    // ------------------------------------------------------------------------
+    window.addEventListener('DOMContentLoaded', async () => {
+      loadSampleFasta();
+      await fetchTelemetry();
+    });
+
+    async function fetchTelemetry() {
+      // Determine if running on GitHub Pages or static host
+      const isGitHubPages = window.location.hostname.includes('github.io');
+    }            
