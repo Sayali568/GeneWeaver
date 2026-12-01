@@ -516,4 +516,114 @@ GAATCCGAGCAGAAGAAGTAGGGCGGGGCCCGGGCGCCCCTCCTCCTGGCCCTGCCGGCC`;
     async function fetchTelemetry() {
       // Determine if running on GitHub Pages or static host
       const isGitHubPages = window.location.hostname.includes('github.io');
-    }            
+    
+         try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 1500);
+        const res = await fetch('/api/v1/health', { signal: controller.signal });
+        clearTimeout(timeoutId);
+        
+        if (res.ok) {
+          const data = await res.json();
+          isBackendConnected = true;
+          const dev = data.cuda_available ? data.cuda_device : `CPU (${data.cpu_threads} threads)`;
+          document.getElementById('telemetryDevice').textContent = dev;
+          document.getElementById('telemetryBadge').classList.remove('hidden');
+          return;
+        }
+      } catch (e) {
+        // Backend not reachable -> activate static mode
+      }
+
+      // Fallback: In-Browser Client Engine (GitHub Pages Demo)
+      isBackendConnected = false;
+      document.getElementById('telemetryDevice').textContent = 'In-Browser JS Engine';
+      document.getElementById('telemetryDot').className = 'w-2 h-2 rounded-full bg-cyan-400';
+      if (isGitHubPages || !isBackendConnected) {
+        document.getElementById('staticModeBanner').classList.remove('hidden');
+      }
+    }
+
+    function handleGrnaInput(el) {
+      el.value = el.value.replace(/[^acgtuACGTU]/g, '').toUpperCase();
+      const len = el.value.length;
+      document.getElementById('grnaLengthCounter').textContent = `${len}/20 nt`;
+      const icon = document.getElementById('grnaStatusIcon');
+      if (len === 20) {
+        icon.className = "absolute right-3 top-3.5 text-emerald-400";
+        icon.innerHTML = '<i class="fa-solid fa-circle-check"></i>';
+      } else {
+        icon.className = "absolute right-3 top-3.5 text-amber-400";
+        icon.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i>';
+      }
+    }
+
+    function loadPreset(name) {
+      const p = PRESETS[name];
+      if (p) {
+        const input = document.getElementById('grnaInput');
+        input.value = p.grna;
+        document.getElementById('pamSelect').value = p.pam;
+        handleGrnaInput(input);
+      }
+    }
+
+    function loadSampleFasta() {
+      document.getElementById('targetFasta').value = SAMPLE_CH19;
+    }
+
+    // ------------------------------------------------------------------------
+    // In-Browser Client Alignment Engine (For GitHub Pages / Standalone static)
+    // ------------------------------------------------------------------------
+    const MIT_WEIGHTS = {
+      1: 0.0, 2: 0.0, 3: 0.014, 4: 0.0, 5: 0.0,
+      6: 0.395, 7: 0.317, 8: 0.0, 9: 0.389, 10: 0.079,
+      11: 0.445, 12: 0.508, 13: 0.613, 14: 0.851, 15: 0.732,
+      16: 0.828, 17: 0.615, 18: 0.804, 19: 0.685, 20: 0.583
+    };
+
+    const CFD_PAM_FACTORS = {
+      "AGG": 1.0, "CGG": 1.0, "GGG": 1.0, "TGG": 1.0,
+      "AAG": 0.259, "CAG": 0.259, "GAG": 0.259, "TAG": 0.259,
+      "AGA": 0.069, "CGA": 0.069, "GGA": 0.069, "TGA": 0.069,
+      "ACG": 0.050, "CCG": 0.050, "GCG": 0.050, "TCG": 0.050,
+      "ATG": 0.040, "CTG": 0.040, "GTG": 0.040, "TTG": 0.040
+    };
+
+    function reverseComplement(seq) {
+      const comp = { 'A':'T', 'T':'A', 'U':'A', 'C':'G', 'G':'C', 'N':'N' };
+      return seq.toUpperCase().split('').reverse().map(b => comp[b] || 'N').join('');
+    }
+
+    function isPamMatch(pam, motif) {
+      if (pam.length !== motif.length) return false;
+      const iupac = {
+        'A': ['A'], 'C': ['C'], 'G': ['G'], 'T': ['T', 'U'],
+        'R': ['A', 'G'], 'Y': ['C', 'T'], 'S': ['G', 'C'], 'W': ['A', 'T'],
+        'K': ['G', 'T'], 'M': ['A', 'C'], 'N': ['A', 'C', 'G', 'T', 'U']
+      };
+      for (let i = 0; i < pam.length; i++) {
+        const allowed = iupac[motif[i]] || ['A','C','G','T'];
+        if (!allowed.includes(pam[i])) return false;
+      }
+      return true;
+    }
+
+    function calculateMitScore(guide, target, mmPos) {
+      const n = mmPos.length;
+      if (n === 0) return 100.0;
+      let t1 = 1.0;
+      for (const pos of mmPos) {
+        const w = MIT_WEIGHTS[pos] || 0.5;
+        t1 *= (1.0 - w);
+      }
+      let d_bar = 19.0;
+      if (n > 1) {
+        let sum = 0;
+        for (let i = 0; i < n - 1; i++) sum += (mmPos[i+1] - mmPos[i]);
+        d_bar = sum / (n - 1);
+      }
+      const t2 = 1.0 / ((((19.0 - d_bar) / 19.0) * 4.0) + 1.0);
+      const t3 = 1.0 / (n * n);
+      return Math.min(100.0, Math.max(0.0, +(t1 * t2 * t3 * 100.0).toFixed(2)));
+    }
